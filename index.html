@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Animated CLT Simulation</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 950px;
+      margin: 30px auto;
+      padding: 20px;
+      background: #ffffff;
+      color: #222;
+      line-height: 1.5;
+    }
+
+    h1, h2 {
+      text-align: center;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin: 25px 0;
+    }
+
+    .control {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    label {
+      font-weight: bold;
+      margin-bottom: 5px;
+    }
+
+    input {
+      padding: 6px;
+      font-size: 16px;
+      width: 100px;
+      text-align: center;
+    }
+
+    button {
+      padding: 10px 18px;
+      font-size: 16px;
+      border: none;
+      border-radius: 8px;
+      background: #222;
+      color: white;
+      cursor: pointer;
+      margin-top: 20px;
+    }
+
+    button:hover {
+      background: #555;
+    }
+
+    canvas {
+      display: block;
+      margin: 20px auto;
+      border: 1px solid #ccc;
+      background: white;
+      max-width: 100%;
+    }
+
+    #results {
+      background: #f4f4f4;
+      padding: 15px;
+      border-radius: 8px;
+      font-family: monospace;
+      white-space: pre-line;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>The Central Limit Theorem for Sample Means</h1>
+
+  <p>
+    This simulation repeatedly samples students' sleep hours during finals week.
+    Each sample contains <strong>n</strong> students. After each sample, the sample mean
+    is added to the histogram.
+  </p>
+
+  <div class="controls">
+    <div class="control">
+      <label for="sampleSize">Sample size n</label>
+      <input type="number" id="sampleSize" value="10" min="1">
+    </div>
+
+    <div class="control">
+      <label for="numSamples">Number of samples</label>
+      <input type="number" id="numSamples" value="50" min="1">
+    </div>
+
+    <div class="control">
+      <label for="delay">Delay ms</label>
+      <input type="number" id="delay" value="150" min="10">
+    </div>
+
+    <button onclick="runSimulation()">Run Simulation</button>
+  </div>
+
+  <h2>Histogram of Sample Mean Sleep Hours</h2>
+
+  <canvas id="histogramCanvas" width="850" height="500"></canvas>
+
+  <div id="results">Click "Run Simulation" to begin.</div>
+
+  <script>
+    const populationMean = 6;
+    const populationSD = 0.1;
+
+    let isRunning = false;
+
+    function randomNormal(mean, sd) {
+      let u1 = Math.random();
+      let u2 = Math.random();
+
+      if (u1 === 0) {
+        u1 = 0.0001;
+      }
+
+      let z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+      return mean + sd * z;
+    }
+
+    function mean(values) {
+      if (values.length === 0) return 0;
+      return values.reduce((sum, value) => sum + value, 0) / values.length;
+    }
+
+    function standardDeviation(values) {
+      if (values.length === 0) return 0;
+
+      const avg = mean(values);
+      const squaredDiffs = values.map(value => Math.pow(value - avg, 2));
+      return Math.sqrt(mean(squaredDiffs));
+    }
+
+    function makeBins(data, numberOfBins) {
+      const center = populationMean;
+      const spread = 0.25;
+
+      const min = center - spread;
+      const max = center + spread;
+      const binWidth = (max - min) / numberOfBins;
+
+      let bins = Array(numberOfBins).fill(0);
+      let labels = [];
+
+      for (let i = 0; i < numberOfBins; i++) {
+        let start = min + i * binWidth;
+        let end = start + binWidth;
+        labels.push([start, end]);
+      }
+
+      for (let value of data) {
+        let index = Math.floor((value - min) / binWidth);
+
+        if (index < 0) index = 0;
+        if (index >= numberOfBins) index = numberOfBins - 1;
+
+        bins[index]++;
+      }
+
+      return {
+        bins: bins,
+        labels: labels,
+        min: min,
+        max: max,
+        binWidth: binWidth
+      };
+    }
+
+    function drawHistogram(sampleMeans, currentSample, totalSamples) {
+      const canvas = document.getElementById("histogramCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const width = canvas.width;
+      const height = canvas.height;
+
+      ctx.clearRect(0, 0, width, height);
+
+      const marginLeft = 70;
+      const marginRight = 30;
+      const marginTop = 50;
+      const marginBottom = 80;
+
+      const plotWidth = width - marginLeft - marginRight;
+      const plotHeight = height - marginTop - marginBottom;
+
+      const numberOfBins = 10;
+      const binData = makeBins(sampleMeans, numberOfBins);
+      const bins = binData.bins;
+
+      const maxFrequency = Math.max(...bins, 1);
+
+      // Title
+      ctx.fillStyle = "black";
+      ctx.font = "18px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "Sample Means Added: " + currentSample + " out of " + totalSamples,
+        width / 2,
+        28
+      );
+
+      // Axes
+      ctx.beginPath();
+      ctx.moveTo(marginLeft, marginTop);
+      ctx.lineTo(marginLeft, marginTop + plotHeight);
+      ctx.lineTo(marginLeft + plotWidth, marginTop + plotHeight);
+      ctx.strokeStyle = "black";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Bars
+      const barWidth = plotWidth / numberOfBins;
+
+      for (let i = 0; i < numberOfBins; i++) {
+        const barHeight = (bins[i] / maxFrequency) * plotHeight;
+        const x = marginLeft + i * barWidth;
+        const y = marginTop + plotHeight - barHeight;
+
+        ctx.fillStyle = "#8ecae6";
+        ctx.fillRect(x + 4, y, barWidth - 8, barHeight);
+
+        ctx.strokeStyle = "black";
+        ctx.strokeRect(x + 4, y, barWidth - 8, barHeight);
+
+        // Frequency label above bar
+        ctx.fillStyle = "black";
+        ctx.font = "13px Arial";
+        ctx.textAlign = "center";
+
+        if (bins[i] > 0) {
+          ctx.fillText(bins[i], x + barWidth / 2, y - 5);
+        }
+
+        // x-axis bin labels
+        ctx.save();
+        ctx.translate(x + barWidth / 2, marginTop + plotHeight + 15);
+        ctx.rotate(-Math.PI / 4);
+        ctx.textAlign = "right";
+        ctx.font = "11px Arial";
+        ctx.fillText(
+          binData.labels[i][0].toFixed(2) + "-" + binData.labels[i][1].toFixed(2),
+          0,
+          0
+        );
+        ctx.restore();
+      }
+
+      // y-axis label
+      ctx.save();
+      ctx.translate(20, marginTop + plotHeight / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center";
+      ctx.font = "15px Arial";
+      ctx.fillText("Frequency", 0, 0);
+      ctx.restore();
+
+      // x-axis label
+      ctx.textAlign = "center";
+      ctx.font = "15px Arial";
+      ctx.fillText(
+        "Average hours of sleep in one sample",
+        marginLeft + plotWidth / 2,
+        height - 15
+      );
+
+      // Draw population mean line
+      drawVerticalLine(
+        ctx,
+        populationMean,
+        binData.min,
+        binData.max,
+        marginLeft,
+        marginTop,
+        plotWidth,
+        plotHeight,
+        "Population mean = 6"
+      );
+
+      // Draw mean of sample means so far
+      if (sampleMeans.length > 0) {
+        drawVerticalLine(
+          ctx,
+          mean(sampleMeans),
+          binData.min,
+          binData.max,
+          marginLeft,
+          marginTop,
+          plotWidth,
+          plotHeight,
+          "Mean so far"
+        );
+      }
+    }
+
+    function drawVerticalLine(ctx, value, min, max, marginLeft, marginTop, plotWidth, plotHeight, label) {
+      const x = marginLeft + ((value - min) / (max - min)) * plotWidth;
+
+      ctx.beginPath();
+      ctx.moveTo(x, marginTop);
+      ctx.lineTo(x, marginTop + plotHeight);
+      ctx.strokeStyle = "red";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "red";
+      ctx.font = "12px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x, marginTop - 10);
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function runSimulation() {
+      if (isRunning) return;
+
+      isRunning = true;
+
+      const sampleSize = Number(document.getElementById("sampleSize").value);
+      const totalSamples = Number(document.getElementById("numSamples").value);
+      const delay = Number(document.getElementById("delay").value);
+
+      const results = document.getElementById("results");
+
+      let sampleMeans = [];
+
+      for (let sampleNumber = 1; sampleNumber <= totalSamples; sampleNumber++) {
+        let sample = [];
+
+        for (let i = 0; i < sampleSize; i++) {
+          sample.push(randomNormal(populationMean, populationSD));
+        }
+
+        const sampleMean = mean(sample);
+        sampleMeans.push(sampleMean);
+
+        drawHistogram(sampleMeans, sampleNumber, totalSamples);
+
+        results.textContent =
+          "Sample " + sampleNumber + " of " + totalSamples + "\n" +
+          "Most recent sample mean: " + sampleMean.toFixed(4) + " hours\n" +
+          "Mean of sample means so far: " + mean(sampleMeans).toFixed(4) + " hours\n" +
+          "Standard deviation of sample means so far: " + standardDeviation(sampleMeans).toFixed(4) + " hours\n\n" +
+          "Population mean: " + populationMean.toFixed(2) + " hours\n" +
+          "Population standard deviation: " + populationSD.toFixed(2) + " hours";
+
+        await sleep(delay);
+      }
+
+      let finalText =
+        "Final Results\n" +
+        "Population mean: " + populationMean.toFixed(2) + " hours\n" +
+        "Population standard deviation: " + populationSD.toFixed(2) + " hours\n" +
+        "Average of the " + totalSamples + " sample means: " + mean(sampleMeans).toFixed(4) + " hours\n" +
+        "Standard deviation of the " + totalSamples + " sample means: " + standardDeviation(sampleMeans).toFixed(4) + " hours\n\n";
+
+      const finalBins = makeBins(sampleMeans, 10);
+
+      finalText += "Final bin intervals and frequencies:\n";
+
+      for (let i = 0; i < finalBins.bins.length; i++) {
+        finalText +=
+          finalBins.labels[i][0].toFixed(4) +
+          " to " +
+          finalBins.labels[i][1].toFixed(4) +
+          ": " +
+          finalBins.bins[i] +
+          "\n";
+      }
+
+      results.textContent = finalText;
+
+      isRunning = false;
+    }
+
+    // Draw an empty starting histogram area
+    drawHistogram([], 0, 50);
+  </script>
+
+</body>
+</html>
