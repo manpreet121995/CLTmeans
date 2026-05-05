@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Animated CLT Sleep Simulation</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 30px auto;
+      padding: 20px;
+      line-height: 1.5;
+    }
+
+    h1 {
+      text-align: center;
+    }
+
+    .controls {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .control-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    input {
+      padding: 6px;
+      font-size: 16px;
+      width: 100px;
+      text-align: center;
+    }
+
+    button {
+      padding: 10px 18px;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      background-color: #333;
+      color: white;
+    }
+
+    button:hover {
+      background-color: #555;
+    }
+
+    #results {
+      margin-top: 20px;
+      padding: 15px;
+      background: #f4f4f4;
+      border-radius: 8px;
+      font-family: monospace;
+      white-space: pre-line;
+    }
+
+    canvas {
+      margin-top: 20px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>The Central Limit Theorem for Sample Means</h1>
+
+  <p>
+    This simulation repeatedly samples students' sleep hours during finals week.
+    After each sample, the histogram updates to show the distribution of sample means.
+  </p>
+
+  <div class="controls">
+    <div class="control-box">
+      <label for="sampleSize">Sample size n</label>
+      <input type="number" id="sampleSize" value="10" min="1">
+    </div>
+
+    <div class="control-box">
+      <label for="numExperiments">Number of samples</label>
+      <input type="number" id="numExperiments" value="50" min="1">
+    </div>
+
+    <div class="control-box">
+      <label for="delay">Delay in ms</label>
+      <input type="number" id="delay" value="150" min="10">
+    </div>
+
+    <div class="control-box">
+      <label>&nbsp;</label>
+      <button onclick="runSimulation()">Run Simulation</button>
+    </div>
+  </div>
+
+  <canvas id="histogram"></canvas>
+
+  <div id="results"></div>
+
+  <script>
+    const populationMean = 6;
+    const populationSD = 0.1;
+
+    let chart = null;
+    let running = false;
+
+    // Generate a random number from a normal distribution
+    // using the Box-Muller transform
+    function randomNormal(mean, sd) {
+      let u1 = Math.random();
+      let u2 = Math.random();
+
+      let z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+
+      return mean + sd * z;
+    }
+
+    function mean(values) {
+      return values.reduce((a, b) => a + b, 0) / values.length;
+    }
+
+    function standardDeviation(values) {
+      const avg = mean(values);
+      const squaredDiffs = values.map(x => Math.pow(x - avg, 2));
+      return Math.sqrt(mean(squaredDiffs));
+    }
+
+    function createBins(data, numberOfBins) {
+      const min = Math.min(...data);
+      const max = Math.max(...data);
+
+      // Add a small buffer so the bars are easier to see
+      const buffer = 0.01;
+      const lower = min - buffer;
+      const upper = max + buffer;
+
+      const binWidth = (upper - lower) / numberOfBins;
+
+      let bins = Array(numberOfBins).fill(0);
+      let labels = [];
+
+      for (let i = 0; i < numberOfBins; i++) {
+        const start = lower + i * binWidth;
+        const end = start + binWidth;
+        labels.push(`${start.toFixed(3)}–${end.toFixed(3)}`);
+      }
+
+      data.forEach(value => {
+        let index = Math.floor((value - lower) / binWidth);
+
+        if (index < 0) index = 0;
+        if (index >= numberOfBins) index = numberOfBins - 1;
+
+        bins[index]++;
+      });
+
+      return { labels, bins };
+    }
+
+    function updateChart(sampleMeans, experiment, totalExperiments, sampleSize) {
+      const numberOfBins = 10;
+      const histogramData = createBins(sampleMeans, numberOfBins);
+
+      const ctx = document.getElementById("histogram").getContext("2d");
+
+      if (chart !== null) {
+        chart.destroy();
+      }
+
+      chart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: histogramData.labels,
+          datasets: [{
+            label: "Frequency of sample means",
+            data: histogramData.bins,
+            borderWidth: 1
+          }]
+        },
+        options: {
+          responsive: true,
+          animation: false,
+          plugins: {
+            title: {
+              display: true,
+              text: [
+                "Histogram of Sample Mean Sleep Hours",
+                `Sample size n = ${sampleSize}, repeated ${experiment} out of ${totalExperiments} times`
+              ],
+              font: {
+                size: 18
+              }
+            },
+            legend: {
+              display: true
+            }
+          },
+          scales: {
+            x: {
+              title: {
+                display: true,
+                text: "Average hours of sleep in one sample"
+              }
+            },
+            y: {
+              beginAtZero: true,
+              title: {
+                display: true,
+                text: "Frequency"
+              },
+              ticks: {
+                stepSize: 1
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function runSimulation() {
+      if (running) return;
+      running = true;
+
+      const sampleSize = Number(document.getElementById("sampleSize").value);
+      const numExperiments = Number(document.getElementById("numExperiments").value);
+      const delay = Number(document.getElementById("delay").value);
+
+      let sampleMeans = [];
+
+      const resultsDiv = document.getElementById("results");
+      resultsDiv.textContent = "";
+
+      for (let experiment = 1; experiment <= numExperiments; experiment++) {
+        let sleepHours = [];
+
+        for (let i = 0; i < sampleSize; i++) {
+          sleepHours.push(randomNormal(populationMean, populationSD));
+        }
+
+        const sampleMean = mean(sleepHours);
+        sampleMeans.push(sampleMean);
+
+        updateChart(sampleMeans, experiment, numExperiments, sampleSize);
+
+        resultsDiv.textContent =
+          `Experiment ${experiment} of ${numExperiments}\n` +
+          `Most recent sample mean: ${sampleMean.toFixed(4)} hours\n` +
+          `Mean of sample means so far: ${mean(sampleMeans).toFixed(4)} hours\n` +
+          `Standard deviation of sample means so far: ${standardDeviation(sampleMeans).toFixed(4)} hours\n\n` +
+          `Assumed population mean: ${populationMean.toFixed(2)} hours\n` +
+          `Assumed population standard deviation: ${populationSD.toFixed(2)} hours`;
+
+        await sleep(delay);
+      }
+
+      let finalText =
+        `Final Results\n` +
+        `Assumed population mean: ${populationMean.toFixed(2)} hours\n` +
+        `Assumed population standard deviation: ${populationSD.toFixed(2)} hours\n` +
+        `Average of the ${numExperiments} sample means: ${mean(sampleMeans).toFixed(4)} hours\n` +
+        `Standard deviation of the ${numExperiments} sample means: ${standardDeviation(sampleMeans).toFixed(4)} hours\n\n`;
+
+      const finalBins = createBins(sampleMeans, 10);
+
+      finalText += "Final bin intervals and frequencies:\n";
+
+      for (let i = 0; i < finalBins.bins.length; i++) {
+        finalText += `${finalBins.labels[i]}: ${finalBins.bins[i]}\n`;
+      }
+
+      resultsDiv.textContent = finalText;
+
+      running = false;
+    }
+  </script>
+
+</body>
+</html>
